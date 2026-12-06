@@ -1,0 +1,31 @@
+name: Copy signing credentials to iroh-adb
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: copy-iroh-adb-signing
+  cancel-in-progress: false
+
+jobs:
+  copy:
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Copy signing credentials
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.IROH_ADB_SECRETS_TOKEN }}
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          set -euo pipefail
+          : "${GH_TOKEN:?Missing IROH_ADB_SECRETS_TOKEN}"
+          : "${KEYSTORE_BASE64:?Missing KEYSTORE_BASE64}"
+
+          printf '%s' "$KEYSTORE_BASE64" |
+            gh secret set KEYSTORE_BASE64 --repo futpib/iroh-adb
+
+          echo "Signing keystore copied to futpib/iroh-adb."
