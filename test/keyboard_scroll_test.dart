@@ -39,6 +39,18 @@ double _scrollOffset(WidgetTester tester) {
 }
 
 void main() {
+  testWidgets('a connection can start while the keyboard is already open',
+      (tester) async {
+    final terminal = Terminal();
+    await tester.pumpWidget(_buildApp(
+      terminal: terminal,
+      keyboardHeight: 250,
+    ));
+    terminal.write('Connecting...\r\n');
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets(
       'cursor row stays visible after text input when keyboard is open '
       'and terminal has few lines', (tester) async {

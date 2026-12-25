@@ -490,7 +490,7 @@ class TerminalPaneState extends State<TerminalPane> with SingleTickerProviderSta
     return LayoutBuilder(
       builder: (context, constraints) {
         final toolbarHeight = keyboardOpen ? _toolbarHeight : 0.0;
-        if (!keyboardOpen) {
+        if (!keyboardOpen || _terminalHeight == null) {
           _terminalHeight = constraints.maxHeight;
         }
         final terminalHeight = keyboardOpen
