@@ -104,11 +104,15 @@ LogLevel ERROR
           knownHosts: hosts,
         )..uiAttached = true;
         final ready = Completer<void>();
+        final output = StringBuffer();
         final prompt = Completer<HostKeyRequestEvent>();
         final errors = <String>[];
         client.onSendToUi = (raw) {
           final event = ServiceEvent.decode(raw);
           if (event is HostKeyRequestEvent) prompt.complete(event);
+          if (event is OutputEvent) {
+            output.write(utf8.decode(base64Decode(event.dataBase64)));
+          }
           if (event is ShellReadyEvent) ready.complete();
           if (event is ErrorEvent) errors.add(event.message);
         };
@@ -134,6 +138,17 @@ LogLevel ERROR
         }
         await connecting.timeout(const Duration(seconds: 5));
         expect(ready.isCompleted, approve, reason: errors.join('\n'));
+        final log = output.toString();
+        if (approve) {
+          expect(log, contains('SSH authentication succeeded'));
+          expect(log, contains('Opening shell...'));
+          expect(log, isNot(contains('test passphrase')));
+          if (connectionIdentities != null) {
+            expect(log, contains('Offering key 1'));
+            expect(log, contains('Offering key 2'));
+            expect(log, contains('Server offers: publickey'));
+          }
+        }
         if (!expectPrompt) expect(prompt.isCompleted, isFalse);
         if (!approve) {
           expect(errors, isNotEmpty);

@@ -230,14 +230,10 @@ class TerminalTabState extends State<TerminalTab>
         case AuthPromptEvent()
             when event.sessionId == widget.session.sessionId:
           _handleAuthPrompt(event);
-        case DisconnectedEvent()
-            when event.sessionId == widget.session.sessionId:
-          _terminal.write('\r\nDisconnected: ${event.reason}\r\n');
-        // SessionsScreen owns Android disconnect events.
         case StatusEvent() when event.sessionId == widget.session.sessionId:
           _terminal.write('${event.message}\r\n');
         case ErrorEvent() when event.sessionId == widget.session.sessionId:
-          _terminal.write('\r\nError: ${event.message}\r\n');
+          // The error text is already part of the service output and replay.
           if (mounted) {
             setState(() => _authFailed = true);
           }
@@ -485,9 +481,6 @@ class TerminalTabState extends State<TerminalTab>
     _terminal.onOutput = _handleDirectTerminalInput;
 
     try {
-      _terminal.write(
-          'Connecting to ${widget.session.host}:${widget.session.port}...\r\n');
-
       final keys = await KeyStorage.instance.listKeys();
       final identities = resolveIdentities(
         widget.session.keyNames.map(localIdentityId).toList(),
@@ -497,12 +490,13 @@ class TerminalTabState extends State<TerminalTab>
             mounted ? requestKeyPassphrase(context, prompt) : null,
       );
 
-      _terminal.write('Authenticating...\r\n');
       _client = await connectAuthenticatedSsh(
         host: widget.session.host,
         port: widget.session.port,
         username: widget.session.username,
         identities: identities,
+        onLog: (line) => _terminal.write('$line\r\n'),
+        viaIroh: widget.session.connectionType == ConnectionType.iroh,
         // Iroh authenticates its endpoint; direct SSH needs a pinned host key.
         onVerifyHostKey: widget.session.connectionType == ConnectionType.ssh
             ? _verifyHostKey
@@ -533,15 +527,13 @@ class TerminalTabState extends State<TerminalTab>
         },
       );
 
+      _terminal.write('Opening shell...\r\n');
       _session = await _client!.shell(
         pty: SSHPtyConfig(
           width: _terminal.viewWidth,
           height: _terminal.viewHeight,
         ),
       );
-
-      _terminal.buffer.clear();
-      _terminal.buffer.setCursor(0, 0);
 
       _zmodemMux = ZModemMux(stdin: _session!.stdin, stdout: _session!.stdout);
       _zmodemMux!.onTerminalInput = _terminal.write;

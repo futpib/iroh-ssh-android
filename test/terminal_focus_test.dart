@@ -22,6 +22,31 @@ FocusNode? findTerminalViewFocusNode(BuildContext context) {
 }
 
 void main() {
+  testWidgets('first terminal line clears the system status bar', (tester) async {
+    SettingsStorage.instance.cache = AppSettings(barPosition: 'bottom');
+    tester.view.padding = const FakeViewPadding(top: 72);
+    addTearDown(tester.view.resetPadding);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: SessionsScreen(
+          existingSessions: [
+            SshSessionInfo(
+              sessionId: 'test',
+              host: 'localhost',
+              port: 22,
+              username: 'user',
+              displayName: 'test',
+            ),
+          ],
+          connectOnInit: false,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final top = tester.getTopLeft(find.byType(TerminalView)).dy;
+    expect(top, greaterThanOrEqualTo(72 / tester.view.devicePixelRatio));
+  });
+
   testWidgets('switching tabs transfers focus to active TerminalTab',
       (tester) async {
     final tabKey1 = GlobalKey<TerminalTabState>();

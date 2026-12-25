@@ -131,6 +131,18 @@ response.
 The Android provider integration is maintained in the shared
 [`openkeychain_ssh` Flutter plugin](packages/openkeychain_ssh/README.md).
 
+### Troubleshooting a connection
+
+The terminal shows the connection steps automatically. Scroll up to see the
+Iroh path, SSH server version, selected keys, authentication attempts and the
+methods the server offered. **Files** shows the same output while connecting
+and keeps it visible if sign-in fails.
+
+If the server offers only `publickey`, check the username and selected key.
+If it rejects a method it offers, the server's SSH logs may explain why.
+Long press to copy the relevant lines. Review them before sharing because
+they can include hostnames, usernames, key labels and server messages.
+
 ### Local shell
 
 Select the **Local** tab and tap **Open Shell** to start a local terminal session on the device.

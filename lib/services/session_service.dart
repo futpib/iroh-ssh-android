@@ -166,7 +166,6 @@ class SshSessionService extends TaskHandler {
     session.onSendToUi = _sendToUi;
     session.onSessionEnded = () => _removeSession(sessionId);
     session.notifications = _notifications;
-    session.uiAttached = true;
     _sessions[sessionId] = session;
 
     _sendToUi(ConnectedEvent(
@@ -192,21 +191,7 @@ class SshSessionService extends TaskHandler {
     try {
       await session.reconnect();
     } catch (e) {
-      // connectIroh failed — write error to terminal and send ErrorEvent
-      final errorMsg = '\r\nError: $e\r\n';
-      final bytes = utf8.encode(errorMsg);
-      session.replayBuffer.write(bytes);
-      if (session.uiAttached) {
-        _sendToUi(OutputEvent(
-          sessionId: command.sessionId,
-          dataBase64: base64Encode(bytes),
-        ).encode());
-      }
-      session.state = SessionState.disconnected;
-      _sendToUi(ErrorEvent(
-        sessionId: command.sessionId,
-        message: e.toString(),
-      ).encode());
+      session.connectionFailed(e);
     }
   }
 
@@ -233,9 +218,7 @@ class SshSessionService extends TaskHandler {
   void _handleAttach(AttachCommand command) {
     final session = _sessions[command.sessionId];
     if (session == null) return;
-    session.onAttach();
-
-    // Send replay data
+    // Deliver the transcript before reissuing an outstanding prompt.
     final replayData = session.replayBuffer.read();
     if (replayData.isNotEmpty) {
       _sendToUi(ReplayEvent(
@@ -243,6 +226,7 @@ class SshSessionService extends TaskHandler {
         dataBase64: base64Encode(replayData),
       ).encode());
     }
+    session.onAttach();
   }
 
   void _handleDetach(DetachCommand command) {

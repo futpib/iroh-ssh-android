@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io' show Platform;
 import 'dart:ui' as ui;
 
@@ -25,8 +26,10 @@ import 'package:iroh_ssh_app/services/ssh_authentication.dart';
 import 'package:iroh_ssh_app/services/transfer_notification.dart';
 import 'package:iroh_ssh_app/src/rust/api/simple.dart';
 import 'package:iroh_ssh_app/widgets/session_tab_controller.dart';
+import 'package:iroh_ssh_app/widgets/terminal_pane.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
+import 'package:xterm/xterm.dart';
 
 /// A file-manager tab: browses an SFTP filesystem (iroh / ssh) or the local
 /// device filesystem (local), with download / upload / mkdir / rename / delete.
@@ -66,6 +69,7 @@ class FileManagerTabState extends State<FileManagerTab>
   IpcRemoteFs? _ipc; // non-null in IPC (Android) mode
   SSHClient? _client; // non-null in direct (desktop) ssh/iroh mode
 
+  late final _connectionTerminal = Terminal();
   String _cwd = '';
   List<FsEntry> _entries = [];
   final Map<String, List<FsEntry>> _directoryCache = {};
@@ -166,6 +170,12 @@ class FileManagerTabState extends State<FileManagerTab>
       // Route SFTP responses to the proxy first.
       final handled = _ipc?.handleEvent(event) ?? false;
       switch (event) {
+        case OutputEvent(:final sessionId, :final dataBase64) ||
+              ReplayEvent(:final sessionId, :final dataBase64)
+            when sessionId == widget.session.sessionId:
+          _connectionTerminal.write(
+            utf8.decode(base64Decode(dataBase64), allowMalformed: true),
+          );
         case ShellReadyEvent() when event.sessionId == widget.session.sessionId:
           if (!_ready) _onReady();
         case HostKeyRequestEvent()
@@ -264,6 +274,8 @@ class FileManagerTabState extends State<FileManagerTab>
         port: widget.session.port,
         username: widget.session.username,
         identities: identities,
+        onLog: (line) => _connectionTerminal.write('$line\r\n'),
+        viaIroh: widget.session.connectionType == ConnectionType.iroh,
         // Iroh authenticates its endpoint; direct SSH needs a pinned host key.
         onVerifyHostKey: widget.session.connectionType == ConnectionType.ssh
             ? _verifyHostKey
@@ -288,9 +300,11 @@ class FileManagerTabState extends State<FileManagerTab>
           _client = client;
         },
       );
+      _connectionTerminal.write('Opening SFTP...\r\n');
       _fs = SftpFs(await client.sftp());
       await _onReady();
     } catch (e) {
+      _connectionTerminal.write('Error: $e\r\n');
       if (mounted) setState(() => _error = e.toString());
     }
   }
@@ -698,6 +712,9 @@ class FileManagerTabState extends State<FileManagerTab>
   }
 
   Widget _buildBody(ThemeData theme) {
+    if (!_ready && widget.session.connectionType != ConnectionType.local) {
+      return TerminalPane(terminal: _connectionTerminal);
+    }
     if (!_ready) {
       return Center(
         child: Column(

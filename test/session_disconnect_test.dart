@@ -33,7 +33,7 @@ void main() {
       final view = tester.widget<TabBarView>(find.byType(TabBarView));
       // Callbacks from the frame before the list changes, as in one IPC dispatch.
       TerminalTab tab(Widget child) =>
-          (((child as Stack).children.first as Positioned).child as Padding)
+          (((child as Stack).children.first as Positioned).child as SafeArea)
                   .child
               as TerminalTab;
       final a = tab(view.children[0]).onDisconnected;

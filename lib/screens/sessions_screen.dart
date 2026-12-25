@@ -554,8 +554,10 @@ class _SessionsScreenState extends State<SessionsScreen>
                 return Stack(
                   children: [
                     Positioned.fill(
-                      child: Padding(
-                        padding: EdgeInsets.only(
+                      child: SafeArea(
+                        bottom: false,
+                        top: session.kind == TabKind.terminal,
+                        minimum: EdgeInsets.only(
                           top: isTop ? barHeight - barShift : 0,
                           bottom: !isTop ? barHeight - barShift : 0,
                         ),

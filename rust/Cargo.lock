@@ -1711,7 +1711,7 @@ dependencies = [
 [[package]]
 name = "iroh-ssh"
 version = "0.2.12"
-source = "git+https://github.com/futpib/iroh-ssh?branch=flutter#9482d4a694179484e86b1688d4e132d56e74af5a"
+source = "git+https://github.com/futpib/iroh-ssh?branch=flutter#9bae35bbd15c2a1edf2924422be047d0c018b0b8"
 dependencies = [
  "anyhow",
  "ed25519-dalek",

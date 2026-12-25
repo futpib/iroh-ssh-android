@@ -106,6 +106,7 @@ class BackgroundSession {
   SessionState state = SessionState.connecting;
   final TerminalReplayBuffer replayBuffer = TerminalReplayBuffer();
   bool uiAttached = false;
+  ErrorEvent? _connectionError;
 
   /// Callback to send events to the UI (set by the service).
   void Function(String data)? onSendToUi;
@@ -164,16 +165,16 @@ class BackgroundSession {
         connectionType == ConnectionType.ssh ? sshHost! : 'localhost';
     final connectPort =
         connectionType == ConnectionType.ssh ? (sshPort ?? 22) : port;
-    _sendStatus('Connecting to $connectHost:$connectPort...');
 
     try {
-      _sendStatus('Authenticating...');
       final generation = _connectionGeneration;
       _client = await connectAuthenticatedSsh(
         host: connectHost,
         port: connectPort,
         username: username,
         identities: identities,
+        onLog: _sendStatus,
+        viaIroh: connectionType == ConnectionType.iroh,
         // Iroh authenticates its endpoint; direct SSH must verify the host key.
         onVerifyHostKey: connectionType == ConnectionType.ssh
             ? verifyHostKey
@@ -206,10 +207,12 @@ class BackgroundSession {
       if (kind == TabKind.files) {
         // Open an SFTP channel over the same authenticated connection instead
         // of a shell. ShellReadyEvent doubles as the "fs ready" signal.
+        _sendStatus('Opening SFTP...');
         _fs = SftpFs(await _client!.sftp());
         state = SessionState.connected;
         _sendShellReady();
       } else {
+        _sendStatus('Opening shell...');
         _session = await _client!.shell(
           pty: SSHPtyConfig(width: 80, height: 24),
         );
@@ -234,12 +237,7 @@ class BackgroundSession {
     } catch (e) {
       _client?.close();
       _cancelHostKeyRequest();
-      final errorMsg = '\r\nError: $e\r\n';
-      final bytes = utf8.encode(errorMsg);
-      replayBuffer.write(bytes);
-      _forwardOutput(bytes);
-      state = SessionState.disconnected;
-      _sendError(e.toString());
+      connectionFailed(e);
     }
   }
 
@@ -270,7 +268,7 @@ class BackgroundSession {
         return trusted && generation == _connectionGeneration;
       },
     ).catchError((Object error) {
-      _sendError('Could not verify SSH host key: $error');
+      _sendStatus('Could not verify SSH host key: $error');
       return false;
     });
     return accepted &&
@@ -314,12 +312,7 @@ class BackgroundSession {
         disconnect(reason: 'Shell exited');
       });
     } catch (e) {
-      final errorMsg = '\r\nError: $e\r\n';
-      final bytes = utf8.encode(errorMsg);
-      replayBuffer.write(bytes);
-      _forwardOutput(bytes);
-      state = SessionState.disconnected;
-      _sendError(e.toString());
+      connectionFailed(e);
     }
   }
 
@@ -720,13 +713,11 @@ class BackgroundSession {
     _forwardOutput(bytes);
   }
 
-  void _sendError(String message) {
-    if (onSendToUi != null) {
-      onSendToUi!(ErrorEvent(
-        sessionId: sessionId,
-        message: message,
-      ).encode());
-    }
+  void connectionFailed(Object error) {
+    state = SessionState.disconnected;
+    _sendStatus('Error: $error');
+    _connectionError = ErrorEvent(sessionId: sessionId, message: error.toString());
+    if (uiAttached) onSendToUi?.call(_connectionError!.encode());
   }
 
   void _sendShellReady() {
@@ -787,6 +778,7 @@ class BackgroundSession {
 
   void onAttach() {
     uiAttached = true;
+    if (_connectionError != null) onSendToUi?.call(_connectionError!.encode());
     // Repeat an unanswered prompt: the first event may precede the tab mount.
     if (_hostKeyRequest != null) onSendToUi?.call(_hostKeyRequest!.encode());
 
@@ -802,6 +794,7 @@ class BackgroundSession {
   }
 
   Future<void> reconnect() async {
+    _connectionError = null;
     _cancelHostKeyRequest();
     // Clean up old connection
     _ptyOutputSubscription?.cancel();
