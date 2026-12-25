@@ -11,6 +11,7 @@ import 'package:iroh_ssh_app/screens/qr_scanner_screen.dart';
 import 'package:iroh_ssh_app/services/key_storage.dart';
 import 'package:iroh_ssh_app/services/open_keychain.dart';
 import 'package:iroh_ssh_app/services/settings_storage.dart';
+import 'package:iroh_ssh_app/widgets/key_passphrase_dialog.dart';
 import 'package:iroh_ssh_app/widgets/network_settings_editor.dart';
 import 'package:iroh_ssh_app/widgets/update_settings.dart';
 
@@ -272,8 +273,15 @@ class _SettingsScreenState extends State<SettingsScreen>
     if (pem == null || pem.isEmpty) return;
 
     try {
-      await KeyStorage.instance.importKey(name, pem);
-      await _loadKeys();
+      await KeyStorage.instance.importKey(
+        name,
+        pem,
+        requestPassphrase: (prompt) async =>
+            mounted ? requestKeyPassphrase(context, prompt) : null,
+      );
+      if (mounted) await _loadKeys();
+    } on KeyUnlockCancelled {
+      return;
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context)
@@ -665,7 +673,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                 horizontal: 16,
                 vertical: 8,
               ),
-              leading: const Icon(Icons.vpn_key),
+              leading: Icon(key.isEncrypted ? Icons.lock : Icons.vpn_key),
               title: Text(key.name),
               subtitle: Text(
                 key.publicKeyString,

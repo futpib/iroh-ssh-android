@@ -16,6 +16,7 @@ import 'package:iroh_ssh_app/services/key_storage.dart';
 import 'package:iroh_ssh_app/services/identity_selection.dart';
 import 'package:iroh_ssh_app/services/known_hosts.dart';
 import 'package:iroh_ssh_app/widgets/host_key_dialog.dart';
+import 'package:iroh_ssh_app/widgets/key_passphrase_dialog.dart';
 import 'package:iroh_ssh_app/services/session_messages.dart';
 import 'package:iroh_ssh_app/services/ssh_authentication.dart';
 import 'package:iroh_ssh_app/src/rust/api/simple.dart';
@@ -71,6 +72,7 @@ class TerminalTabState extends State<TerminalTab>
   // --- IPC mode (Android) ---
   void Function(Object)? _serviceDataCallback;
   String? _lastHostKeyRequest;
+  int? _lastAuthRequest;
   Completer<String>? _ipcAuthCompleter;
   StringBuffer _ipcAuthBuffer = StringBuffer();
   bool _ipcAuthEcho = true;
@@ -227,7 +229,7 @@ class TerminalTabState extends State<TerminalTab>
           _handleHostKeyRequest(event);
         case AuthPromptEvent()
             when event.sessionId == widget.session.sessionId:
-          _handleIpcAuthPrompt(event.prompt, event.echo);
+          _handleAuthPrompt(event);
         case DisconnectedEvent()
             when event.sessionId == widget.session.sessionId:
           _terminal.write('\r\nDisconnected: ${event.reason}\r\n');
@@ -288,17 +290,25 @@ class TerminalTabState extends State<TerminalTab>
     _zmodemMux?.terminalWrite(toSend);
   }
 
-  void _handleIpcAuthPrompt(String prompt, bool echo) {
-    _terminal.write(prompt);
-    _ipcAuthCompleter = Completer<String>();
-    _ipcAuthBuffer = StringBuffer();
-    _ipcAuthEcho = echo;
-    _ipcAuthCompleter!.future.then((response) {
-      FlutterForegroundTask.sendDataToTask(AuthResponseCommand(
-        sessionId: widget.session.sessionId,
-        response: response,
-      ).encode());
-    });
+  Future<void> _handleAuthPrompt(AuthPromptEvent event) async {
+    if (!mounted || event.requestId == _lastAuthRequest) return;
+    _lastAuthRequest = event.requestId;
+    String? response;
+    if (event.keyPassphrase) {
+      response = await requestKeyPassphrase(context, event.prompt);
+    } else {
+      _terminal.write(event.prompt);
+      _ipcAuthCompleter = Completer<String>();
+      _ipcAuthBuffer = StringBuffer();
+      _ipcAuthEcho = event.echo;
+      response = await _ipcAuthCompleter!.future;
+    }
+    if (!mounted) return;
+    FlutterForegroundTask.sendDataToTask(AuthResponseCommand(
+      sessionId: event.sessionId,
+      requestId: event.requestId,
+      response: response ?? '',
+    ).encode());
   }
 
   void _detachFromService() {
@@ -483,6 +493,8 @@ class TerminalTabState extends State<TerminalTab>
         widget.session.keyNames.map(localIdentityId).toList(),
         keys,
         const [],
+        requestPassphrase: (prompt) async =>
+            mounted ? requestKeyPassphrase(context, prompt) : null,
       );
 
       _terminal.write('Authenticating...\r\n');

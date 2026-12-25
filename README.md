@@ -114,6 +114,12 @@ keys, choose the key for that destination. Saved connections remember the
 selection, including **Password / no SSH key**. The app still shows password or
 other prompts selected during SSH authentication.
 
+To import a passphrase-protected key, choose **Settings → Keys → Import**.
+Enter the passphrase to verify the key. The app saves the original encrypted
+PEM and public key information. When the server accepts the public key, the
+**Unlock SSH key** dialog asks for the passphrase again to sign in. The app
+doesn't save the passphrase. Exporting the key preserves its encryption.
+
 On Android, **Settings → Keys → OpenKeychain** can add an authentication-capable
 key from any installed provider of the OpenKeychain SSH authentication API. The
 provider retains the private key and handles its own unlock, biometric, or

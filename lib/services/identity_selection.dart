@@ -17,7 +17,10 @@ List<AvailableIdentity> availableIdentities(
   List<OpenKeychainKey> externalKeys,
 ) => [
   for (final key in localKeys)
-    AvailableIdentity(localIdentityId(key.name), key.name),
+    AvailableIdentity(
+      localIdentityId(key.name),
+      key.isEncrypted ? '${key.name} (encrypted)' : key.name,
+    ),
   for (final key in externalKeys)
     AvailableIdentity(
       externalIdentityId(key),
@@ -28,8 +31,9 @@ List<AvailableIdentity> availableIdentities(
 List<SSHIdentity> resolveIdentities(
   List<String> selectedIds,
   List<StoredKey> localKeys,
-  List<OpenKeychainKey> externalKeys,
-) {
+  List<OpenKeychainKey> externalKeys, {
+  PassphrasePrompt? requestPassphrase,
+}) {
   final local = {for (final key in localKeys) localIdentityId(key.name): key};
   final external = {
     for (final key in externalKeys) externalIdentityId(key): key,
@@ -37,7 +41,7 @@ List<SSHIdentity> resolveIdentities(
   final resolved = <SSHIdentity>[];
   for (final id in selectedIds) {
     if (local.containsKey(id)) {
-      resolved.add(local[id]!.keyPair);
+      resolved.add(local[id]!.createIdentity(requestPassphrase));
     } else if (external.containsKey(id)) {
       resolved.add(external[id]!.createIdentity());
     } else {

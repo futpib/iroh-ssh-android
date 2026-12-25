@@ -113,11 +113,9 @@ class BackgroundSession {
   /// Called when the session has ended and should be removed.
   void Function()? onSessionEnded;
 
-  /// Pending auth prompt completer — waits for UI to respond.
   Completer<String>? _authCompleter;
-
-  /// Queued auth prompts waiting for UI to attach.
-  final List<_PendingAuthPrompt> _pendingAuthPrompts = [];
+  AuthPromptEvent? _authPrompt;
+  int _authCounter = 0;
 
   // Stdout/stderr batching
   static const _batchDuration = Duration(milliseconds: 2);
@@ -737,31 +735,38 @@ class BackgroundSession {
     }
   }
 
-  Future<String> _requestAuth(String prompt, {required bool echo}) async {
-    if (uiAttached && onSendToUi != null) {
-      _authCompleter = Completer<String>();
-      onSendToUi!(
-        '{"type":"auth_prompt","sessionId":"$sessionId",'
-        '"prompt":${jsonEncode(prompt)},"echo":$echo}',
-      );
-      return _authCompleter!.future;
-    } else {
-      // Queue the prompt until UI attaches
-      final completer = Completer<String>();
-      _pendingAuthPrompts.add(_PendingAuthPrompt(
-        prompt: prompt,
-        echo: echo,
-        completer: completer,
-      ));
-      return completer.future;
+  Future<String> requestKeyPassphrase(String prompt) =>
+      _requestAuth(prompt, echo: false, keyPassphrase: true);
+
+  Future<String> _requestAuth(
+    String prompt, {
+    required bool echo,
+    bool keyPassphrase = false,
+  }) {
+    if (state == SessionState.disconnected) return Future.value('');
+    final completer = _authCompleter = Completer<String>();
+    final event = _authPrompt = AuthPromptEvent(
+      sessionId: sessionId,
+      requestId: _authCounter++,
+      prompt: prompt,
+      echo: echo,
+      keyPassphrase: keyPassphrase,
+    );
+    if (uiAttached) onSendToUi?.call(event.encode());
+    return completer.future;
+  }
+
+  void handleAuthResponse(AuthResponseCommand command) {
+    if (command.sessionId == sessionId &&
+        command.requestId == _authPrompt?.requestId) {
+      _finishAuthPrompt(command.response);
     }
   }
 
-  void handleAuthResponse(String response) {
-    if (_authCompleter != null && !_authCompleter!.isCompleted) {
-      _authCompleter!.complete(response);
-      _authCompleter = null;
-    }
+  void _finishAuthPrompt(String response) {
+    _authPrompt = null;
+    _authCompleter?.complete(response);
+    _authCompleter = null;
   }
 
   void handleInput(Uint8List data) {
@@ -789,15 +794,7 @@ class BackgroundSession {
       _sendShellReady();
     }
 
-    // Send any pending auth prompts
-    if (_pendingAuthPrompts.isNotEmpty && onSendToUi != null) {
-      final pending = _pendingAuthPrompts.removeAt(0);
-      _authCompleter = pending.completer;
-      onSendToUi!(
-        '{"type":"auth_prompt","sessionId":"$sessionId",'
-        '"prompt":${jsonEncode(pending.prompt)},"echo":${pending.echo}}',
-      );
-    }
+    if (_authPrompt != null) onSendToUi?.call(_authPrompt!.encode());
   }
 
   void onDetach() {
@@ -820,12 +817,7 @@ class BackgroundSession {
     _client = null;
     _stdoutFlushTimer?.cancel();
     _stderrFlushTimer?.cancel();
-    _authCompleter?.complete('');
-    _authCompleter = null;
-    for (final pending in _pendingAuthPrompts) {
-      pending.completer.complete('');
-    }
-    _pendingAuthPrompts.clear();
+    _finishAuthPrompt('');
 
     if (connectionType == ConnectionType.iroh) {
       // Clean up old iroh tunnel
@@ -876,24 +868,7 @@ class BackgroundSession {
         '"reason":${jsonEncode(reason)}}',
       );
     }
-    // Complete any pending auth with empty string to unblock
-    _authCompleter?.complete('');
-    for (final pending in _pendingAuthPrompts) {
-      pending.completer.complete('');
-    }
-    _pendingAuthPrompts.clear();
+    _finishAuthPrompt('');
     onSessionEnded?.call();
   }
-}
-
-class _PendingAuthPrompt {
-  final String prompt;
-  final bool echo;
-  final Completer<String> completer;
-
-  _PendingAuthPrompt({
-    required this.prompt,
-    required this.echo,
-    required this.completer,
-  });
 }

@@ -3,15 +3,18 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:dartssh2/dartssh2.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:iroh_ssh_app/models/connection_type.dart';
 import 'package:iroh_ssh_app/services/background_session.dart';
+import 'package:iroh_ssh_app/services/key_storage.dart';
 import 'package:iroh_ssh_app/services/known_hosts.dart';
 import 'package:iroh_ssh_app/services/session_messages.dart';
 
 // An actual SSH handshake complements the storage/IPC tests. CI installs
 // openssh-server; other platforms still run the portable tests.
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   test(
     'SSH requires consent before authentication and rejects a changed server',
     () async {
@@ -176,6 +179,49 @@ LogLevel ERROR
       );
       expect(rejectedSignatures, 0);
       expect(acceptedSignatures, 1);
+
+      const paths = MethodChannel('plugins.flutter.io/path_provider');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(paths, (_) async => temp.path);
+      addTearDown(() => messenger.setMockMethodCallHandler(paths, null));
+      final storage = KeyStorage.instance;
+      const secret = 'test passphrase';
+      for (final name in ['rejected', 'identity']) {
+        final result = await Process.run('ssh-keygen', [
+          '-p',
+          '-P',
+          '',
+          '-N',
+          secret,
+          '-a',
+          '1',
+          '-f',
+          '${temp.path}/$name',
+        ]);
+        expect(result.exitCode, 0);
+        await storage.importKey(
+          name,
+          await File('${temp.path}/$name').readAsString(),
+          requestPassphrase: (_) async => secret,
+        );
+      }
+      final loaded = {
+        for (final key in await storage.listKeys()) key.name: key,
+      };
+      final prompts = <String>[];
+      await connect(
+        approve: true,
+        expectPrompt: false,
+        connectionIdentities: [
+          for (final name in ['rejected', 'identity'])
+            loaded[name]!.createIdentity((prompt) async {
+              prompts.add(prompt);
+              return secret;
+            }),
+        ],
+      );
+      expect(prompts, [contains('identity')]);
 
       server!.kill();
       await server!.exitCode;

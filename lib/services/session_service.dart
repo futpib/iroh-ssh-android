@@ -95,7 +95,6 @@ class SshSessionService extends TaskHandler {
     try {
       switch (command.connectionType) {
         case ConnectionType.iroh:
-          await _handleConnectIroh(sessionId, command);
         case ConnectionType.ssh:
           await _handleConnectSsh(sessionId, command);
         case ConnectionType.local:
@@ -109,58 +108,41 @@ class SshSessionService extends TaskHandler {
     }
   }
 
-  Future<void> _handleConnectIroh(String sessionId, ConnectCommand command) async {
-    final keys = await KeyStorage.instance.listKeys();
-    final selectedIds = command.identityIds ?? [
-      ...command.keyNames.map(localIdentityId),
-      ...command.openKeychainKeys.map(externalIdentityId),
-    ];
-    final identities = resolveIdentities(
-      selectedIds, keys, command.openKeychainKeys,
-    );
-
-    final port = await connectIroh(
-      endpointId: command.endpointId!,
-      relayUrls: command.relayUrls,
-      extraRelayUrls: command.extraRelayUrls,
-    );
-
-    final session = BackgroundSession(
-      sessionId: sessionId,
-      displayName: command.displayName,
-      username: command.username,
-      port: port,
-      identities: identities,
-      connectionType: ConnectionType.iroh,
-      kind: command.kind,
-      endpointId: command.endpointId,
-      relayUrls: command.relayUrls,
-      extraRelayUrls: command.extraRelayUrls,
-    );
-
-    _startSession(sessionId, session, command);
-  }
-
   Future<void> _handleConnectSsh(String sessionId, ConnectCommand command) async {
     final keys = await KeyStorage.instance.listKeys();
     final selectedIds = command.identityIds ?? [
       ...command.keyNames.map(localIdentityId),
       ...command.openKeychainKeys.map(externalIdentityId),
     ];
+    late final BackgroundSession session;
     final identities = resolveIdentities(
-      selectedIds, keys, command.openKeychainKeys,
+      selectedIds,
+      keys,
+      command.openKeychainKeys,
+      requestPassphrase: (prompt) => session.requestKeyPassphrase(prompt),
     );
 
-    final session = BackgroundSession(
+    final port = command.connectionType == ConnectionType.iroh
+        ? await connectIroh(
+            endpointId: command.endpointId!,
+            relayUrls: command.relayUrls,
+            extraRelayUrls: command.extraRelayUrls,
+          )
+        : command.sshPort ?? 22;
+
+    session = BackgroundSession(
       sessionId: sessionId,
       displayName: command.displayName,
       username: command.username,
-      port: command.sshPort ?? 22,
+      port: port,
       identities: identities,
-      connectionType: ConnectionType.ssh,
-      kind: command.kind,
+      connectionType: command.connectionType,
       sshHost: command.host,
-      sshPort: command.sshPort ?? 22,
+      sshPort: command.sshPort,
+      kind: command.kind,
+      endpointId: command.endpointId,
+      relayUrls: command.relayUrls,
+      extraRelayUrls: command.extraRelayUrls,
     );
 
     _startSession(sessionId, session, command);
@@ -284,7 +266,7 @@ class SshSessionService extends TaskHandler {
   void _handleAuthResponse(AuthResponseCommand command) {
     final session = _sessions[command.sessionId];
     if (session == null) return;
-    session.handleAuthResponse(command.response);
+    session.handleAuthResponse(command);
   }
 
   void _handleSftp(ServiceCommand command) {

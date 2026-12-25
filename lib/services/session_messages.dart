@@ -229,20 +229,27 @@ class ReconnectCommand extends ServiceCommand {
 
 class AuthResponseCommand extends ServiceCommand {
   final String sessionId;
+  final int requestId;
   final String response;
 
-  AuthResponseCommand({required this.sessionId, required this.response});
+  AuthResponseCommand({
+    required this.sessionId,
+    required this.requestId,
+    required this.response,
+  });
 
   @override
   Map<String, dynamic> toJson() => {
         'type': 'auth_response',
         'sessionId': sessionId,
+        'requestId': requestId,
         'response': response,
       };
 
   factory AuthResponseCommand.fromJson(Map<String, dynamic> json) =>
       AuthResponseCommand(
         sessionId: json['sessionId'] as String,
+        requestId: json['requestId'] as int,
         response: json['response'] as String,
       );
 }
@@ -712,11 +719,15 @@ class SessionListEvent extends ServiceEvent {
 
 class AuthPromptEvent extends ServiceEvent {
   final String sessionId;
+  final int requestId;
+  final bool keyPassphrase;
   final String prompt;
   final bool echo;
 
   AuthPromptEvent({
     required this.sessionId,
+    required this.requestId,
+    this.keyPassphrase = false,
     required this.prompt,
     required this.echo,
   });
@@ -725,6 +736,8 @@ class AuthPromptEvent extends ServiceEvent {
   Map<String, dynamic> toJson() => {
         'type': 'auth_prompt',
         'sessionId': sessionId,
+        'requestId': requestId,
+        'keyPassphrase': keyPassphrase,
         'prompt': prompt,
         'echo': echo,
       };
@@ -732,6 +745,8 @@ class AuthPromptEvent extends ServiceEvent {
   factory AuthPromptEvent.fromJson(Map<String, dynamic> json) =>
       AuthPromptEvent(
         sessionId: json['sessionId'] as String,
+        requestId: json['requestId'] as int,
+        keyPassphrase: json['keyPassphrase'] as bool,
         prompt: json['prompt'] as String,
         echo: json['echo'] as bool,
       );

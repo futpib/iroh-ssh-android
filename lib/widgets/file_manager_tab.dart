@@ -19,6 +19,7 @@ import 'package:iroh_ssh_app/services/key_storage.dart';
 import 'package:iroh_ssh_app/services/identity_selection.dart';
 import 'package:iroh_ssh_app/services/known_hosts.dart';
 import 'package:iroh_ssh_app/widgets/host_key_dialog.dart';
+import 'package:iroh_ssh_app/widgets/key_passphrase_dialog.dart';
 import 'package:iroh_ssh_app/services/session_messages.dart';
 import 'package:iroh_ssh_app/services/ssh_authentication.dart';
 import 'package:iroh_ssh_app/services/transfer_notification.dart';
@@ -77,6 +78,7 @@ class FileManagerTabState extends State<FileManagerTab>
 
   void Function(Object)? _serviceDataCallback;
   String? _lastHostKeyRequest;
+  int? _lastAuthRequest;
 
   @override
   bool get wantKeepAlive => true;
@@ -171,7 +173,7 @@ class FileManagerTabState extends State<FileManagerTab>
           _handleHostKeyRequest(event);
         case AuthPromptEvent()
             when event.sessionId == widget.session.sessionId:
-          _handleAuthPrompt(event.prompt, event.echo);
+          _handleAuthPrompt(event);
         case DisconnectedEvent()
             when event.sessionId == widget.session.sessionId:
           // SessionsScreen owns Android disconnect events.
@@ -190,10 +192,16 @@ class FileManagerTabState extends State<FileManagerTab>
     } catch (_) {}
   }
 
-  Future<void> _handleAuthPrompt(String prompt, bool echo) async {
-    final response = await _promptText('Authentication', prompt, obscure: !echo);
+  Future<void> _handleAuthPrompt(AuthPromptEvent event) async {
+    if (!mounted || event.requestId == _lastAuthRequest) return;
+    _lastAuthRequest = event.requestId;
+    final response = event.keyPassphrase
+        ? await requestKeyPassphrase(context, event.prompt)
+        : await _promptText('Authentication', event.prompt, obscure: !event.echo);
+    if (!mounted) return;
     FlutterForegroundTask.sendDataToTask(AuthResponseCommand(
-      sessionId: widget.session.sessionId,
+      sessionId: event.sessionId,
+      requestId: event.requestId,
       response: response ?? '',
     ).encode());
   }
@@ -248,6 +256,8 @@ class FileManagerTabState extends State<FileManagerTab>
         widget.session.keyNames.map(localIdentityId).toList(),
         keys,
         const [],
+        requestPassphrase: (prompt) async =>
+            mounted ? requestKeyPassphrase(context, prompt) : null,
       );
       final client = await connectAuthenticatedSsh(
         host: widget.session.host,
