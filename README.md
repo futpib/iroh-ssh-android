@@ -15,7 +15,8 @@ An Android SSH client powered by [iroh](https://iroh.computer/) for peer-to-peer
 ## Overview
 
 iroh-ssh lets you open SSH sessions to remote hosts over the iroh peer-to-peer network.
-Instead of requiring a routable IP address or VPN, it uses iroh's relay-assisted NAT traversal so you can reach machines behind firewalls or dynamic IPs — as long as both sides run an iroh-ssh endpoint.
+It uses iroh's relay-assisted NAT traversal to reach machines behind firewalls or dynamic IPs without a public IP or VPN.
+The **Iroh** tab works with both [iroh-ssh](https://github.com/futpib/iroh-ssh) and [Pigeons](https://github.com/n0-computer/pigeons). The app selects the protocol automatically.
 
 The app is built with Flutter and bridges to a Rust core ([iroh-ssh](https://github.com/futpib/iroh-ssh)) via [flutter\_rust\_bridge](https://cjycode.com/flutter_rust_bridge/).
 
@@ -95,8 +96,8 @@ this updater; it does not switch signing keys or release variants.
 
 ### iroh P2P connection
 
-1. On the server side, expose an SSH server through [iroh-ssh](https://github.com/futpib/iroh-ssh) and note the endpoint ID it prints.
-2. Open the app, select the **Iroh** tab, and type or paste the connection target in the form `user@<endpoint-id>` (or scan it on Android).
+1. On the machine running your SSH server, run `iroh-ssh server --persist` or `pigeons roost`. Copy the 64-character endpoint ID it prints.
+2. Open the app, select the **Iroh** tab, and enter `user@<endpoint-id>` (or scan it on Android).
 3. Tap **Connect**.
 
 The app will establish a peer-to-peer tunnel and open an interactive terminal session.
